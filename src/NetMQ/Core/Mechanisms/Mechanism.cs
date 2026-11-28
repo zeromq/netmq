@@ -243,9 +243,11 @@ namespace NetMQ.Core.Mechanisms
                 if (source.Length < ValueLengthSize)
                     break;
 
+                // The value length is an unsigned 32-bit number on the wire: one above
+                // int.MaxValue reads as negative and can never fit what is left.
                 int valueLength = NetworkOrderBitsConverter.ToInt32(source);
                 source = source.Slice(ValueLengthSize);
-                if (source.Length < valueLength)
+                if (valueLength < 0 || source.Length < valueLength)
                     break;
                 
                 byte[] value = new byte[valueLength];
