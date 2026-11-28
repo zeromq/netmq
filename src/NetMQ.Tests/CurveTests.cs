@@ -1,3 +1,7 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
 using System.Net;
 using System.Net.Sockets;
 using System.Text;
@@ -41,6 +45,85 @@ namespace NetMQ.Tests
             
         }
         
+        [Fact]
+        public void CurveServerRefusesZmtp2Peer()
+        {
+            var serverPair = new NetMQCertificate();
+            using var server = new DealerSocket();
+            server.Options.CurveServer = true;
+            server.Options.CurveCertificate = serverPair;
+            int port = server.BindRandomPort("tcp://127.0.0.1");
+
+            using var peer = new TcpClient();
+            peer.Connect(IPAddress.Loopback, port);
+            var stream = peer.GetStream();
+
+            // ZMTP 2.0 greeting from a DEALER, then an empty identity and a message,
+            // without any security handshake
+            stream.Write(new byte[] { 0xff, 0, 0, 0, 0, 0, 0, 0, 0, 0x7f, 1, 5 });
+            stream.Write(new byte[] { 0, 0 });
+            stream.Write(new byte[] { 0, 5, (byte)'H', (byte)'e', (byte)'l', (byte)'l', (byte)'o' });
+
+            Assert.False(server.TryReceiveFrameString(TimeSpan.FromMilliseconds(500), out _));
+        }
+
+        [Fact]
+        public void CurveServerRefusesZmtp1Peer()
+        {
+            var serverPair = new NetMQCertificate();
+            using var server = new DealerSocket();
+            server.Options.CurveServer = true;
+            server.Options.CurveCertificate = serverPair;
+            int port = server.BindRandomPort("tcp://127.0.0.1");
+
+            using var peer = new TcpClient();
+            peer.Connect(IPAddress.Loopback, port);
+            var stream = peer.GetStream();
+
+            // ZMTP 1.0: an empty identity and a message, without any security handshake
+            stream.Write(new byte[] { 1, 0 });
+            stream.Write(new byte[] { 6, 0, (byte)'H', (byte)'e', (byte)'l', (byte)'l', (byte)'o' });
+
+            Assert.False(server.TryReceiveFrameString(TimeSpan.FromMilliseconds(500), out _));
+        }
+
+        [Fact]
+        public void CurveClientRefusesZmtp2Server()
+        {
+            var listener = new TcpListener(IPAddress.Loopback, 0);
+            listener.Start();
+            int port = ((IPEndPoint)listener.LocalEndpoint).Port;
+
+            var serverPair = new NetMQCertificate();
+            using var client = new DealerSocket();
+            client.Options.CurveServerKey = serverPair.PublicKey;
+            client.Options.CurveCertificate = new NetMQCertificate();
+            client.Connect($"tcp://127.0.0.1:{port}");
+            client.SendFrame("Secret");
+
+            // A server without the secret key answers with a ZMTP 2.0 greeting from a DEALER
+            using var impostor = listener.AcceptTcpClient();
+            listener.Stop();
+            var stream = impostor.GetStream();
+            stream.Write(new byte[] { 0xff, 0, 0, 0, 0, 0, 0, 0, 0, 0x7f, 1, 5 });
+
+            var received = new List<byte>();
+            var buffer = new byte[256];
+            stream.ReadTimeout = 500;
+            try
+            {
+                int read;
+                while ((read = stream.Read(buffer, 0, buffer.Length)) > 0)
+                    received.AddRange(buffer.Take(read));
+            }
+            catch (IOException)
+            {
+                // read timeout
+            }
+
+            Assert.DoesNotContain("Secret", Encoding.ASCII.GetString(received.ToArray()));
+        }
+
 #if NETFRAMEWORK
         [Fact]
         public void WithLibzmqClient()
