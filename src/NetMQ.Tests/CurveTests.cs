@@ -56,13 +56,12 @@ namespace NetMQ.Tests
 
             using var peer = new TcpClient();
             peer.Connect(IPAddress.Loopback, port);
-            var stream = peer.GetStream();
 
             // ZMTP 2.0 greeting from a DEALER, then an empty identity and a message,
             // without any security handshake
-            stream.Write(new byte[] { 0xff, 0, 0, 0, 0, 0, 0, 0, 0, 0x7f, 1, 5 });
-            stream.Write(new byte[] { 0, 0 });
-            stream.Write(new byte[] { 0, 5, (byte)'H', (byte)'e', (byte)'l', (byte)'l', (byte)'o' });
+            peer.Client.Send(new byte[] { 0xff, 0, 0, 0, 0, 0, 0, 0, 0, 0x7f, 1, 5 });
+            peer.Client.Send(new byte[] { 0, 0 });
+            peer.Client.Send(new byte[] { 0, 5, (byte)'H', (byte)'e', (byte)'l', (byte)'l', (byte)'o' });
 
             Assert.False(server.TryReceiveFrameString(TimeSpan.FromMilliseconds(500), out _));
         }
@@ -78,11 +77,10 @@ namespace NetMQ.Tests
 
             using var peer = new TcpClient();
             peer.Connect(IPAddress.Loopback, port);
-            var stream = peer.GetStream();
 
             // ZMTP 1.0: an empty identity and a message, without any security handshake
-            stream.Write(new byte[] { 1, 0 });
-            stream.Write(new byte[] { 6, 0, (byte)'H', (byte)'e', (byte)'l', (byte)'l', (byte)'o' });
+            peer.Client.Send(new byte[] { 1, 0 });
+            peer.Client.Send(new byte[] { 6, 0, (byte)'H', (byte)'e', (byte)'l', (byte)'l', (byte)'o' });
 
             Assert.False(server.TryReceiveFrameString(TimeSpan.FromMilliseconds(500), out _));
         }
@@ -105,7 +103,7 @@ namespace NetMQ.Tests
             using var impostor = listener.AcceptTcpClient();
             listener.Stop();
             var stream = impostor.GetStream();
-            stream.Write(new byte[] { 0xff, 0, 0, 0, 0, 0, 0, 0, 0, 0x7f, 1, 5 });
+            impostor.Client.Send(new byte[] { 0xff, 0, 0, 0, 0, 0, 0, 0, 0, 0x7f, 1, 5 });
 
             var received = new List<byte>();
             var buffer = new byte[256];
