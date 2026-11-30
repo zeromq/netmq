@@ -27,3 +27,4 @@ Contributors
 * Osiris Pedroso &mdash; [@opedroso](https://github.com/opedroso)
 * Mike Miller &mdash; [@mikepmiller](https://github.com/mikepmiller)
 * Miguel Labayen &mdash; [@milabtom](https://github.com/milabtom)
+* Jan Subrt &mdash; [@subrt](https://github.com/subrt)
