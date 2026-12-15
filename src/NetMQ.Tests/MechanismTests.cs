@@ -69,6 +69,26 @@ namespace NetMQ.Tests
             Assert.Equal(0, session.LastPushedMessageSize);
         }
 
+        [Fact]
+        public void ReadyWithNegativePropertyValueLengthShouldNotThrow()
+        {
+            var mechanism = new NullMechanism(new RecordingSession(), new Options());
+
+            // READY with one property, X-Foo, whose value length is 0xFFFFFFFF
+            var command = new byte[]
+            {
+                5, (byte)'R', (byte)'E', (byte)'A', (byte)'D', (byte)'Y',
+                5, (byte)'X', (byte)'-', (byte)'F', (byte)'o', (byte)'o',
+                0xff, 0xff, 0xff, 0xff
+            };
+            var msg = new Msg();
+            msg.InitGC(command, 0, command.Length);
+            msg.SetFlags(MsgFlags.Command);
+
+            var exception = Record.Exception(() => mechanism.ProcessHandshakeCommand(ref msg));
+            Assert.Null(exception);
+        }
+
         private static void SetPrivateField(object instance, string fieldName, object value)
         {
             var field = instance.GetType().GetField(fieldName, BindingFlags.Instance | BindingFlags.NonPublic);
