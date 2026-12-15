@@ -1,4 +1,8 @@
-﻿using NetMQ.Sockets;
+﻿using System;
+using System.Threading;
+using System.Threading.Tasks;
+using NetMQ.Monitoring;
+using NetMQ.Sockets;
 using Xunit;
 
 namespace NetMQ.Tests
@@ -280,6 +284,39 @@ namespace NetMQ.Tests
                 rep.SendMoreFrame("Hello").SendFrame("Back");
 
                 Assert.Equal(new[] { "Hello", "Back" }, req.ReceiveMultipartStrings());
+            }
+        }
+
+        [Fact]
+        public void HeartbeatDoesNotDisconnectRequestSocket()
+        {
+            using (var req = new RequestSocket())
+            using (var rep = new ResponseSocket())
+            using (var monitor = new NetMQMonitor(req, "inproc://req-heartbeat.inproc", SocketEvents.Disconnected))
+            {
+                var disconnects = 0;
+                monitor.Disconnected += (s, a) => Interlocked.Increment(ref disconnects);
+                monitor.Timeout = TimeSpan.FromMilliseconds(100);
+                var monitorTask = Task.Factory.StartNew(monitor.Start);
+                Thread.Sleep(10);
+
+                req.Options.HeartbeatInterval = TimeSpan.FromMilliseconds(50);
+                var port = rep.BindRandomPort("tcp://127.0.0.1");
+                req.Connect("tcp://127.0.0.1:" + port);
+
+                req.SendFrame("Hello");
+                Assert.Equal("Hello", rep.ReceiveFrameString());
+                rep.SendFrame("World");
+                Assert.Equal("World", req.ReceiveFrameString());
+
+                // Several heartbeats: each PING is answered by a PONG, which must not
+                // break the REQ state machine and tear the connection down
+                Thread.Sleep(500);
+
+                Assert.Equal(0, Volatile.Read(ref disconnects));
+
+                monitor.Stop();
+                monitorTask.Wait();
             }
         }
     }
