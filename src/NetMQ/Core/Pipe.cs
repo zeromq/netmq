@@ -55,6 +55,19 @@ namespace NetMQ.Core
         }
 
         /// <summary>
+        /// The position of this pipe in the list of the <see cref="Patterns.Utils.Distribution"/> it is attached to,
+        /// or -1. Kept by Distribution so that it finds a pipe without searching its list, as libzmq does with
+        /// array_item_t.
+        /// </summary>
+        internal int DistributionIndex = -1;
+
+        /// <summary>
+        /// The position of this pipe in the list of the <see cref="Patterns.Utils.FairQueueing"/> it is attached to,
+        /// or -1. Kept by FairQueueing for the same reason as <see cref="DistributionIndex"/>.
+        /// </summary>
+        internal int FairQueueingIndex = -1;
+
+        /// <summary>
         /// The underlying pipe for reading from.
         /// </summary>
         private YPipe<Msg>? m_inboundPipe;

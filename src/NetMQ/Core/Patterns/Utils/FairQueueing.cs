@@ -62,9 +62,36 @@ namespace NetMQ.Core.Patterns.Utils
 
         public void Attach(Pipe pipe)
         {
+            pipe.FairQueueingIndex = m_pipes.Count;
             m_pipes.Add(pipe);
-            m_pipes.Swap(m_active, m_pipes.Count - 1);
+            Swap(m_active, m_pipes.Count - 1);
             m_active++;
+        }
+
+        /// <summary>
+        /// The position of the pipe in <see cref="m_pipes"/>, or -1 if it is not attached here.
+        /// Constant time: each pipe carries its own position.
+        /// </summary>
+        private int IndexOf(Pipe pipe)
+        {
+            int index = pipe.FairQueueingIndex;
+            return index >= 0 && index < m_pipes.Count && m_pipes[index] == pipe ? index : -1;
+        }
+
+        /// <summary>
+        /// Swap two pipes in <see cref="m_pipes"/> and record their new positions.
+        /// </summary>
+        private void Swap(int index1, int index2)
+        {
+            if (index1 == index2)
+                return;
+
+            Pipe pipe1 = m_pipes[index1];
+            Pipe pipe2 = m_pipes[index2];
+            m_pipes[index1] = pipe2;
+            m_pipes[index2] = pipe1;
+            pipe2.FairQueueingIndex = index1;
+            pipe1.FairQueueingIndex = index2;
         }
 
         /// <summary>
@@ -73,24 +100,30 @@ namespace NetMQ.Core.Patterns.Utils
         /// <param name="pipe">the pipe that was terminated</param>
         public void Terminated(Pipe pipe)
         {
-            int index = m_pipes.IndexOf(pipe);
+            int index = IndexOf(pipe);
+            if (index < 0)
+                return;
 
             // Remove the pipe from the list; adjust number of active pipes
             // accordingly.
             if (index < m_active)
             {
                 m_active--;
-                m_pipes.Swap(index, m_active);
+                Swap(index, m_active);
                 if (m_current == m_active)
                     m_current = 0;
             }
-            m_pipes.Remove(pipe);
+
+            // As in libzmq, move the pipe to the end and drop it there, so the others keep their places.
+            Swap(pipe.FairQueueingIndex, m_pipes.Count - 1);
+            m_pipes.RemoveAt(m_pipes.Count - 1);
+            pipe.FairQueueingIndex = -1;
         }
 
         public void Activated(Pipe pipe)
         {
             // Move the pipe to the list of active pipes.
-            m_pipes.Swap(m_pipes.IndexOf(pipe), m_active);
+            Swap(IndexOf(pipe), m_active);
             m_active++;
         }
 
@@ -132,7 +165,7 @@ namespace NetMQ.Core.Patterns.Utils
                 Debug.Assert(!m_more);
 
                 m_active--;
-                m_pipes.Swap(m_current, m_active);
+                Swap(m_current, m_active);
                 if (m_current == m_active)
                     m_current = 0;
             }
@@ -160,7 +193,7 @@ namespace NetMQ.Core.Patterns.Utils
 
                 // Deactivate the pipe.
                 m_active--;
-                m_pipes.Swap(m_current, m_active);
+                Swap(m_current, m_active);
                 if (m_current == m_active)
                     m_current = 0;
             }

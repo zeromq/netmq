@@ -288,5 +288,51 @@ namespace NetMQ.Tests
                 }
             }
         }
+
+        [Fact]
+        public void SubscribersLeavingKeepTheOthersReceiving()
+        {
+            using (var pub = new PublisherSocket())
+            {
+                pub.Bind("inproc://leaving");
+                var subs = new List<SubscriberSocket>();
+                for (int i = 0; i < 8; i++)
+                {
+                    var sub = new SubscriberSocket();
+                    sub.Connect("inproc://leaving");
+                    sub.Subscribe(i % 2 == 0 ? "even" : "odd");
+                    subs.Add(sub);
+                }
+
+                // let the subscriptions reach the publisher
+                Thread.Sleep(200);
+
+                for (int round = 0; round < 3; round++)
+                {
+                    // drop one subscriber from each topic, in the middle of the list
+                    for (int i = subs.Count - 3; i >= 0 && i >= subs.Count - 4; i--)
+                    {
+                        subs[i].Dispose();
+                        subs[i] = null!;
+                    }
+                    subs.RemoveAll(s => s == null);
+                    Thread.Sleep(200);
+
+                    pub.SendMoreFrame("even").SendFrame("e" + round);
+                    pub.SendMoreFrame("odd").SendFrame("o" + round);
+
+                    foreach (var sub in subs)
+                    {
+                        var frames = new List<string>();
+                        Assert.True(sub.TryReceiveMultipartStrings(TimeSpan.FromSeconds(1), ref frames));
+                        Assert.Equal(frames[0] == "even" ? "e" + round : "o" + round, frames[1]);
+                        Assert.False(sub.TryReceiveMultipartStrings(TimeSpan.FromMilliseconds(50), ref frames));
+                    }
+                }
+
+                foreach (var sub in subs)
+                    sub.Dispose();
+            }
+        }
     }
 }
