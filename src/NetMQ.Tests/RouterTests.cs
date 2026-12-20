@@ -151,5 +151,48 @@ namespace NetMQ.Tests
 
             Assert.Equal("World", reply);
         }
+
+        [Fact]
+        public void IdlePeersAreReadAgain()
+        {
+            using (var router = new RouterSocket())
+            {
+                router.Bind("inproc://idle");
+                var dealers = new System.Collections.Generic.List<DealerSocket>();
+                for (int i = 0; i < 6; i++)
+                {
+                    var dealer = new DealerSocket();
+                    dealer.Options.Identity = Encoding.ASCII.GetBytes("d" + i);
+                    dealer.Connect("inproc://idle");
+                    dealers.Add(dealer);
+                }
+
+                for (int round = 0; round < 3; round++)
+                {
+                    // every peer sends, the router reads all, then finds nothing more, which leaves the peers idle
+                    foreach (var dealer in dealers)
+                        dealer.SendFrame("r" + round);
+                    var seen = new System.Collections.Generic.HashSet<string>();
+                    for (int i = 0; i < dealers.Count; i++)
+                    {
+                        string identity = router.ReceiveFrameString();
+                        Assert.Equal("r" + round, router.ReceiveFrameString());
+                        Assert.True(seen.Add(identity));
+                    }
+                    Assert.False(router.TryReceiveFrameString(TimeSpan.FromMilliseconds(50), out _));
+
+                    // a peer that leaves must not disturb the others
+                    if (round == 1)
+                    {
+                        dealers[2].Dispose();
+                        dealers.RemoveAt(2);
+                        Thread.Sleep(100);
+                    }
+                }
+
+                foreach (var dealer in dealers)
+                    dealer.Dispose();
+            }
+        }
     }
 }

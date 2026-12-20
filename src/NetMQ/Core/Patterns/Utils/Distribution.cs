@@ -74,19 +74,45 @@ namespace NetMQ.Core.Patterns.Utils
             // If we are in the middle of sending a message, we'll add new pipe
             // into the list of eligible pipes. Otherwise we add it to the list
             // of active pipes.
+            pipe.DistributionIndex = m_pipes.Count;
+            m_pipes.Add(pipe);
             if (m_more)
             {
-                m_pipes.Add(pipe);
-                m_pipes.Swap(m_eligible, m_pipes.Count - 1);
+                Swap(m_eligible, m_pipes.Count - 1);
                 m_eligible++;
             }
             else
             {
-                m_pipes.Add(pipe);
-                m_pipes.Swap(m_active, m_pipes.Count - 1);
+                Swap(m_active, m_pipes.Count - 1);
                 m_active++;
                 m_eligible++;
             }
+        }
+
+        /// <summary>
+        /// The position of the pipe in <see cref="m_pipes"/>, or -1 if it is not attached here.
+        /// Constant time: each pipe carries its own position.
+        /// </summary>
+        private int IndexOf(Pipe pipe)
+        {
+            int index = pipe.DistributionIndex;
+            return index >= 0 && index < m_pipes.Count && m_pipes[index] == pipe ? index : -1;
+        }
+
+        /// <summary>
+        /// Swap two pipes in <see cref="m_pipes"/> and record their new positions.
+        /// </summary>
+        private void Swap(int index1, int index2)
+        {
+            if (index1 == index2)
+                return;
+
+            Pipe pipe1 = m_pipes[index1];
+            Pipe pipe2 = m_pipes[index2];
+            m_pipes[index1] = pipe2;
+            m_pipes[index2] = pipe1;
+            pipe2.DistributionIndex = index1;
+            pipe1.DistributionIndex = index2;
         }
 
         /// <summary>
@@ -96,7 +122,7 @@ namespace NetMQ.Core.Patterns.Utils
         /// <param name="pipe"></param>
         public void Match(Pipe pipe)
         {
-            int index = m_pipes.IndexOf(pipe);
+            int index = IndexOf(pipe);
 
             // If pipe is already matching do nothing.
             if (index < m_matching)
@@ -107,7 +133,7 @@ namespace NetMQ.Core.Patterns.Utils
                 return;
 
             // Mark the pipe as matching.
-            m_pipes.Swap(index, m_matching);
+            Swap(index, m_matching);
             m_matching++;
         }
 
@@ -126,14 +152,28 @@ namespace NetMQ.Core.Patterns.Utils
         public void Terminated(Pipe pipe)
         {
             // Remove the pipe from the list; adjust number of matching, active and/or
-            // eligible pipes accordingly.
-            if (m_pipes.IndexOf(pipe) < m_matching)
+            // eligible pipes accordingly. As in libzmq, the pipe is first moved to the end of
+            // each region it belongs to, so that removing it keeps the other pipes in their regions.
+            if (IndexOf(pipe) < 0)
+                return;
+            if (pipe.DistributionIndex < m_matching)
+            {
+                Swap(pipe.DistributionIndex, m_matching - 1);
                 m_matching--;
-            if (m_pipes.IndexOf(pipe) < m_active)
+            }
+            if (pipe.DistributionIndex < m_active)
+            {
+                Swap(pipe.DistributionIndex, m_active - 1);
                 m_active--;
-            if (m_pipes.IndexOf(pipe) < m_eligible)
+            }
+            if (pipe.DistributionIndex < m_eligible)
+            {
+                Swap(pipe.DistributionIndex, m_eligible - 1);
                 m_eligible--;
-            m_pipes.Remove(pipe);
+            }
+            Swap(pipe.DistributionIndex, m_pipes.Count - 1);
+            m_pipes.RemoveAt(m_pipes.Count - 1);
+            pipe.DistributionIndex = -1;
         }
 
         /// <summary>
@@ -143,14 +183,14 @@ namespace NetMQ.Core.Patterns.Utils
         public void Activated(Pipe pipe)
         {
             // Move the pipe from passive to eligible state.
-            m_pipes.Swap(m_pipes.IndexOf(pipe), m_eligible);
+            Swap(IndexOf(pipe), m_eligible);
             m_eligible++;
 
             // If there's no message being sent at the moment, move it to
             // the active state.
             if (!m_more)
             {
-                m_pipes.Swap(m_eligible - 1, m_active);
+                Swap(m_eligible - 1, m_active);
                 m_active++;
             }
         }
@@ -249,11 +289,11 @@ namespace NetMQ.Core.Patterns.Utils
         {
             if (!pipe.Write(ref msg))
             {
-                m_pipes.Swap(m_pipes.IndexOf(pipe), m_matching - 1);
+                Swap(IndexOf(pipe), m_matching - 1);
                 m_matching--;
-                m_pipes.Swap(m_pipes.IndexOf(pipe), m_active - 1);
+                Swap(IndexOf(pipe), m_active - 1);
                 m_active--;
-                m_pipes.Swap(m_active, m_eligible - 1);
+                Swap(m_active, m_eligible - 1);
                 m_eligible--;
                 return false;
             }
