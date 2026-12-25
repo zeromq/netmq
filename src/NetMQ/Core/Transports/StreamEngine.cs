@@ -1293,13 +1293,11 @@ namespace NetMQ.Core.Transports
         
         void ProcessCommandMessage (ref Msg msg)
         {
-            byte commandNameSize = msg[0];
-
             // Malformed command
-            if (msg.Size < commandNameSize + 1)
+            if (msg.Size == 0 || msg.Size < msg[0] + 1)
                 return;
 
-            string commandName = msg.GetString(Encoding.ASCII, 1, commandNameSize);
+            string commandName = msg.GetString(Encoding.ASCII, 1, msg[0]);
             if (commandName == V3Protocol.PingCommand)
                 ProcessPingMessage(ref msg);
         }
