@@ -137,12 +137,11 @@ namespace NetMQ.Core.Patterns
             {
                 if (msg.HasCommand)
                 {
-                    byte commandNameSize = msg[0];
-
-                    if (msg.Size < commandNameSize + 1)
+                    // Malformed command
+                    if (msg.Size == 0 || msg.Size < msg[0] + 1)
                         return base.PushMsg(ref msg);
 
-                    string commandName = msg.GetString(Encoding.ASCII, 1, commandNameSize);
+                    string commandName = msg.GetString(Encoding.ASCII, 1, msg[0]);
 
                     int groupLength;
                     string group;

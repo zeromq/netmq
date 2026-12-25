@@ -156,6 +156,69 @@ namespace NetMQ.Tests
             }
         }
 
+        /// <summary>
+        /// Connect to the port and complete a ZMTP 3.0 handshake with the NULL mechanism.
+        /// </summary>
+        private Socket ConnectV3(int port, string socketType)
+        {
+            var raw = new Socket(AddressFamily.InterNetwork, SocketType.Stream, ProtocolType.Tcp) { ReceiveTimeout = 5000 };
+            raw.Connect("127.0.0.1", port);
+
+            var greeting = new byte[64];
+            greeting[0] = 0xff;
+            greeting[9] = 0x7f;
+            greeting[10] = 3;
+            Encoding.ASCII.GetBytes("NULL").CopyTo(greeting, 12);
+            raw.Send(greeting);
+            ReadRawXBytes(raw, 64);
+
+            var ready = new List<byte> { 5 };
+            ready.AddRange(Encoding.ASCII.GetBytes("READY"));
+            ready.Add(11);
+            ready.AddRange(Encoding.ASCII.GetBytes("Socket-Type"));
+            ready.AddRange(new byte[] { 0, 0, 0, (byte) socketType.Length });
+            ready.AddRange(Encoding.ASCII.GetBytes(socketType));
+            raw.Send(new byte[] { 4, (byte) ready.Count });
+            raw.Send(ready.ToArray());
+
+            var header = ReadRawXBytes(raw, 2);
+            Assert.Equal(4, header[0]);
+            ReadRawXBytes(raw, header[1]);
+
+            return raw;
+        }
+
+        [Fact]
+        public void EmptyCommandIsIgnored()
+        {
+            using var socket = new DealerSocket();
+            using var raw = ConnectV3(socket.BindRandomPort("tcp://*"), "DEALER");
+
+            raw.Send(new byte[] { 4, 0 }); // Command with an empty body
+            raw.Send(new byte[] { 0, 1, 5 }); // One byte message
+
+            Assert.True(socket.TryReceiveFrameBytes(TimeSpan.FromSeconds(5), out var msg));
+            Assert.Equal(new byte[] { 5 }, msg);
+        }
+
+        [Fact]
+        public void EmptyCommandIsIgnoredByRadio()
+        {
+            using var radio = new RadioSocket();
+            using var raw = ConnectV3(radio.BindRandomPort("tcp://*"), "DISH");
+
+            raw.Send(new byte[] { 4, 0 }); // Command with an empty body
+            raw.Send(new byte[] { 4, 6, 4, (byte) 'J', (byte) 'O', (byte) 'I', (byte) 'N', (byte) '2' }); // Join group 2
+
+            // The join is processed on another thread, so send until something arrives
+            Assert.True(SpinWait.SpinUntil(() =>
+            {
+                radio.Send("2", "HI");
+                return raw.Poll(50000, SelectMode.SelectRead);
+            }, TimeSpan.FromSeconds(5)));
+            Assert.Equal(new byte[] { 1, 1, (byte) '2', 0, 2, (byte) 'H', (byte) 'I' }, ReadRawXBytes(raw, 7));
+        }
+
 #if NETFRAMEWORK
         [Fact]
         public void WithLibzmq()
