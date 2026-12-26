@@ -69,6 +69,27 @@ namespace NetMQ.Tests
             Assert.Equal(0, session.LastPushedMessageSize);
         }
 
+        [Theory]
+        [InlineData(0xFFFFFFFF)] // negative when read as an int
+        [InlineData(100)]
+        public void ReadyWithPropertyValueLengthBeyondTheCommandShouldBeRejected(uint valueLength)
+        {
+            var mechanism = new NullMechanism(new RecordingSession(), new Options());
+
+            // READY with one property, X-Foo, that ends after its value length
+            var command = new byte[]
+            {
+                5, (byte)'R', (byte)'E', (byte)'A', (byte)'D', (byte)'Y',
+                5, (byte)'X', (byte)'-', (byte)'F', (byte)'o', (byte)'o',
+                (byte)(valueLength >> 24), (byte)(valueLength >> 16), (byte)(valueLength >> 8), (byte)valueLength
+            };
+            var msg = new Msg();
+            msg.InitGC(command, 0, command.Length);
+            msg.SetFlags(MsgFlags.Command);
+
+            Assert.Equal(PushMsgResult.Error, mechanism.ProcessHandshakeCommand(ref msg));
+        }
+
         private static void SetPrivateField(object instance, string fieldName, object value)
         {
             var field = instance.GetType().GetField(fieldName, BindingFlags.Instance | BindingFlags.NonPublic);
