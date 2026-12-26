@@ -316,6 +316,11 @@ namespace NetMQ.Core.Patterns
             
             public override PushMsgResult PushMsg(ref Msg msg)
             {
+                // Ignore commands, they are processed by the engine and should not
+                // affect the state machine.
+                if (msg.HasCommand)
+                    return PushMsgResult.Ok;
+
                 // TODO the flags checks here don't check specific bits -- should they use HasMore instead? does this work with shared Msg objects?
 
                 switch (m_state)
