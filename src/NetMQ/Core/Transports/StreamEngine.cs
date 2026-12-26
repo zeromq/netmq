@@ -546,6 +546,14 @@ namespace NetMQ.Core.Transports
                                 // check if it is an unversioned protocol
                                 if (m_greeting[0] != 0xff || (m_greetingBytesRead == 10 && (m_greeting[9] & 0x01) == 0))
                                 {
+                                    // ZMTP 1.0 has no security handshake, so refuse such a peer
+                                    // when a security mechanism is configured, as libzmq does.
+                                    if (m_options.Mechanism != MechanismType.Null)
+                                    {
+                                        Error();
+                                        break;
+                                    }
+
                                     m_encoder = new V1Encoder(Config.OutBatchSize, m_options.Endian);
                                     m_decoder = new V1Decoder(Config.InBatchSize, m_options.MaxMessageSize, m_options.Endian);
 
@@ -659,6 +667,14 @@ namespace NetMQ.Core.Transports
                                 }
                                 else if (m_greeting[VersionPos] == 0 || m_greeting[VersionPos] == 1)
                                 {
+                                    // ZMTP 1.0 and 2.0 have no security handshake, so refuse such a peer
+                                    // when a security mechanism is configured, as libzmq does.
+                                    if (m_options.Mechanism != MechanismType.Null)
+                                    {
+                                        Error();
+                                        break;
+                                    }
+
                                     m_outpos![m_outsize++] = (byte)m_options.SocketType;
                                     m_handshakeState = HandshakeState.SendingSocketType;
                                     
