@@ -73,9 +73,9 @@ namespace NetMQ.Core.Transports
             if (m_maxmsgsize >= 0 && m_tmpbuf[0] > m_maxmsgsize)
                 return DecodeResult.Error;
 
-            // in_progress is initialised at this point so in theory we should
-            // close it before calling zmq_msg_init_size, however, it's a 0-byte
-            // message and thus we can treat it as uninitialised...
+            // Whoever takes a message leaves an empty one here, but a command is only
+            // looked at and is still here: close it, so its buffer goes back to the pool.
+            m_inProgress.Close();
             m_inProgress.InitPool(m_tmpbuf[0]);
 
             m_inProgress.SetFlags(m_msgFlags);
@@ -105,9 +105,9 @@ namespace NetMQ.Core.Transports
             if (msgSize > 0x7FFFFFC7)
                 return DecodeResult.Error;
 
-            // in_progress is initialised at this point so in theory we should
-            // close it before calling init_size, however, it's a 0-byte
-            // message and thus we can treat it as uninitialised.
+            // Whoever takes a message leaves an empty one here, but a command is only
+            // looked at and is still here: close it, so its buffer goes back to the pool.
+            m_inProgress.Close();
             m_inProgress.InitPool((int)msgSize);
 
             m_inProgress.SetFlags(m_msgFlags);
