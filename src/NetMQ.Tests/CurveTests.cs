@@ -45,6 +45,23 @@ namespace NetMQ.Tests
             
         }
         
+        /// <summary>
+        /// Send the parts one by one. The other side may refuse the peer and close the connection
+        /// before the last one, and then a send throws.
+        /// </summary>
+        private static void SendUntilRefused(Socket socket, params byte[][] parts)
+        {
+            try
+            {
+                foreach (var part in parts)
+                    socket.Send(part);
+            }
+            catch (SocketException)
+            {
+                // refused already
+            }
+        }
+
         [Fact]
         public void CurveServerRefusesZmtp2Peer()
         {
@@ -59,9 +76,10 @@ namespace NetMQ.Tests
 
             // ZMTP 2.0 greeting from a DEALER, then an empty identity and a message,
             // without any security handshake
-            peer.Client.Send(new byte[] { 0xff, 0, 0, 0, 0, 0, 0, 0, 0, 0x7f, 1, 5 });
-            peer.Client.Send(new byte[] { 0, 0 });
-            peer.Client.Send(new byte[] { 0, 5, (byte)'H', (byte)'e', (byte)'l', (byte)'l', (byte)'o' });
+            SendUntilRefused(peer.Client,
+                new byte[] { 0xff, 0, 0, 0, 0, 0, 0, 0, 0, 0x7f, 1, 5 },
+                new byte[] { 0, 0 },
+                new byte[] { 0, 5, (byte)'H', (byte)'e', (byte)'l', (byte)'l', (byte)'o' });
 
             Assert.False(server.TryReceiveFrameString(TimeSpan.FromMilliseconds(500), out _));
         }
@@ -79,8 +97,9 @@ namespace NetMQ.Tests
             peer.Connect(IPAddress.Loopback, port);
 
             // ZMTP 1.0: an empty identity and a message, without any security handshake
-            peer.Client.Send(new byte[] { 1, 0 });
-            peer.Client.Send(new byte[] { 6, 0, (byte)'H', (byte)'e', (byte)'l', (byte)'l', (byte)'o' });
+            SendUntilRefused(peer.Client,
+                new byte[] { 1, 0 },
+                new byte[] { 6, 0, (byte)'H', (byte)'e', (byte)'l', (byte)'l', (byte)'o' });
 
             Assert.False(server.TryReceiveFrameString(TimeSpan.FromMilliseconds(500), out _));
         }
